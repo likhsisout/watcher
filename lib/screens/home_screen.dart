@@ -12,6 +12,7 @@ import '../models/show.dart';
 import '../providers/show_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/omdb_service.dart';
+import '../services/tmdb_service.dart';
 import '../utils/status_style.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/poster_image.dart';
@@ -54,7 +55,10 @@ class HomeScreenState extends State<HomeScreen> {
 
   Timer? _debounce;
 
-  List<OmdbSearchItem> _onlineResults = const <OmdbSearchItem>[];
+  List<_OnlineSearchSuggestion> _onlineResults =
+      const <_OnlineSearchSuggestion>[];
+
+  int _searchRequestId = 0;
 
   bool _searching = false;
   bool _adding = false;
@@ -358,8 +362,9 @@ class HomeScreenState extends State<HomeScreen> {
     _debounce?.cancel();
 
     if (value.trim().length < 2) {
+      _searchRequestId++;
       setState(() {
-        _onlineResults = const <OmdbSearchItem>[];
+        _onlineResults = const <_OnlineSearchSuggestion>[];
 
         _searching = false;
         _searchError = null;
@@ -375,6 +380,8 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _searchOnline(String query) async {
+    final requestId = ++_searchRequestId;
+
     setState(() {
       _searching = true;
       _searchError = null;
@@ -404,31 +411,64 @@ class HomeScreenState extends State<HomeScreen> {
         );
       }
 
-      final results = await OmdbService.search(cleanQuery);
+      List<_OnlineSearchSuggestion> suggestions =
+          const <_OnlineSearchSuggestion>[];
+      String? omdbError;
 
-      if (!mounted || _searchController.text.trim() != query.trim()) {
+      try {
+        final omdbResults = await OmdbService.search(cleanQuery);
+        final filteredOmdb = requestedYear == null
+            ? omdbResults
+            : omdbResults
+                  .where((item) => _yearMatches(item.year, requestedYear))
+                  .toList(growable: false);
+        suggestions = filteredOmdb
+            .map(_OnlineSearchSuggestion.fromOmdb)
+            .toList(growable: false);
+      } on OmdbException catch (error) {
+        omdbError = error.message;
+      }
+
+      if (!mounted ||
+          requestId != _searchRequestId ||
+          _searchController.text.trim() != query.trim()) {
         return;
       }
 
-      final filteredResults = requestedYear == null
-          ? results
-          : results
-                .where((item) => _yearMatches(item.year, requestedYear))
-                .toList(growable: false);
+      String? finalError;
 
-      setState(() => _onlineResults = filteredResults);
-    } on OmdbException catch (error) {
-      if (!mounted) {
+      // Fall back to TMDB when OMDb returns no matches or fails (e.g.
+      // "Too many results." on short queries, newer/regional titles, etc.).
+      if (suggestions.isEmpty) {
+        try {
+          final tmdbResults = await TmdbService.searchTitles(cleanQuery);
+          final filteredTmdb = requestedYear == null
+              ? tmdbResults
+              : tmdbResults
+                    .where((item) => _yearMatches(item.year, requestedYear))
+                    .toList(growable: false);
+          suggestions = filteredTmdb
+              .map(_OnlineSearchSuggestion.fromTmdb)
+              .toList(growable: false);
+        } catch (_) {
+          if (omdbError != null) {
+            finalError = omdbError;
+          }
+        }
+      }
+
+      if (!mounted ||
+          requestId != _searchRequestId ||
+          _searchController.text.trim() != query.trim()) {
         return;
       }
 
       setState(() {
-        _onlineResults = const <OmdbSearchItem>[];
-
-        _searchError = error.message;
+        _onlineResults = suggestions;
+        _searchError = suggestions.isEmpty ? finalError : null;
       });
     } finally {
-      if (mounted) {
+      if (mounted && requestId == _searchRequestId) {
         setState(() => _searching = false);
       }
     }
@@ -438,19 +478,26 @@ class HomeScreenState extends State<HomeScreen> {
   // HANDLE ONLINE RESULT
   // ==========================================================
 
-  Future<void> _handleOnlineResult(OmdbSearchItem item) async {
+  Future<void> _handleOnlineResult(_OnlineSearchSuggestion item) async {
     if (_adding) {
       return;
     }
 
     final provider = context.read<ShowProvider>();
 
-    final existing = provider.findLibraryMatchForImdb(
-      imdbId: item.imdbId,
-      title: item.title,
-      type: item.type,
-      yearText: item.year,
-    );
+    final existing = item.omdbItem != null
+        ? provider.findLibraryMatchForImdb(
+            imdbId: item.omdbItem!.imdbId,
+            title: item.title,
+            type: item.type,
+            yearText: item.year,
+          )
+        : provider.findLibraryMatchForTmdb(
+            tmdbId: item.tmdbItem!.id,
+            mediaType: item.tmdbItem!.mediaType,
+            title: item.title,
+            yearText: item.year,
+          );
 
     if (existing != null) {
       _clearSearch();
@@ -472,7 +519,7 @@ class HomeScreenState extends State<HomeScreen> {
   // ADD ONLINE
   // ==========================================================
 
-  Future<void> _addOnlineResult(OmdbSearchItem item) async {
+  Future<void> _addOnlineResult(_OnlineSearchSuggestion item) async {
     if (_adding) {
       return;
     }
@@ -484,26 +531,67 @@ class HomeScreenState extends State<HomeScreen> {
     try {
       Show show;
 
-      try {
-        show = await OmdbService.getDetails(item.imdbId);
+      if (item.omdbItem != null) {
+        final omdbItem = item.omdbItem!;
+        try {
+          show = await OmdbService.getDetails(omdbItem.imdbId);
 
-        if (show.isSeries) {
+          if (show.isSeries) {
+            try {
+              final season = await OmdbService.getSeason(show.id, 1);
+
+              if (season.episodeCount > 0) {
+                show = show.copyWith(
+                  seasonEpisodeCounts: <int, int>{1: season.episodeCount},
+                  seasonEpisodeCountFinalized: const <int, bool>{1: false},
+                  updatedAt: show.updatedAt,
+                );
+              }
+            } on OmdbException {
+              // TMDB background sync handles it later.
+            }
+          }
+        } on OmdbException {
+          show = Show.fromSearchResult(omdbItem.toJson());
+        }
+      } else {
+        final tmdbItem = item.tmdbItem!;
+        final imdbId = await TmdbService.getImdbId(
+          tmdbItem.id,
+          tmdbItem.mediaType,
+        );
+
+        if (imdbId != null && imdbId.isNotEmpty) {
           try {
-            final season = await OmdbService.getSeason(show.id, 1);
+            show = await OmdbService.getDetails(imdbId);
 
-            if (season.episodeCount > 0) {
-              show = show.copyWith(
-                seasonEpisodeCounts: <int, int>{1: season.episodeCount},
-                seasonEpisodeCountFinalized: const <int, bool>{1: false},
-                updatedAt: show.updatedAt,
-              );
+            if (show.isSeries) {
+              try {
+                final season = await OmdbService.getSeason(show.id, 1);
+
+                if (season.episodeCount > 0) {
+                  show = show.copyWith(
+                    seasonEpisodeCounts: <int, int>{1: season.episodeCount},
+                    seasonEpisodeCountFinalized: const <int, bool>{1: false},
+                    updatedAt: show.updatedAt,
+                  );
+                }
+              } on OmdbException {
+                // TMDB background sync handles it later.
+              }
             }
           } on OmdbException {
-            // TMDB background sync handles it later.
+            show = _createTmdbFallbackShow(
+              tmdbItem,
+              'tmdb_${tmdbItem.mediaType}_${tmdbItem.id}',
+            );
           }
+        } else {
+          show = _createTmdbFallbackShow(
+            tmdbItem,
+            'tmdb_${tmdbItem.mediaType}_${tmdbItem.id}',
+          );
         }
-      } on OmdbException {
-        show = Show.fromSearchResult(item.toJson());
       }
 
       if (!mounted) {
@@ -514,6 +602,8 @@ class HomeScreenState extends State<HomeScreen> {
 
       final existing = provider.findLibraryMatch(
         exactId: show.id,
+        tmdbId: item.tmdbItem?.id,
+        tmdbMediaType: item.tmdbItem?.mediaType,
         title: show.title,
         type: show.type,
         yearText: show.yearText,
@@ -572,6 +662,7 @@ class HomeScreenState extends State<HomeScreen> {
 
   void _clearSearch() {
     _debounce?.cancel();
+    _searchRequestId++;
 
     _searchController.clear();
 
@@ -580,24 +671,61 @@ class HomeScreenState extends State<HomeScreen> {
     context.read<ShowProvider>().setSearchQuery('');
 
     setState(() {
-      _onlineResults = const <OmdbSearchItem>[];
+      _onlineResults = const <_OnlineSearchSuggestion>[];
 
       _searching = false;
       _searchError = null;
     });
   }
 
+  Show _createTmdbFallbackShow(TmdbDiscoverItem item, String id) {
+    final now = DateTime.now();
+    return Show(
+      id: id,
+      title: item.title,
+      type: item.mediaType == 'tv' ? 'Series' : 'Movie',
+      yearText: item.year,
+      genre: 'N/A',
+      director: 'N/A',
+      writer: 'N/A',
+      actors: 'N/A',
+      language: 'N/A',
+      awards: 'N/A',
+      runtimeMinutes: 0,
+      currentSeason: 1,
+      currentEpisode: 0,
+      totalSeasons: 1,
+      seasonProgress: const <int, int>{},
+      seasonEpisodeCounts: const <int, int>{},
+      seasonEpisodeCountFinalized: const <int, bool>{},
+      posterUrl: item.posterUrl ?? '',
+      plot: item.overview,
+      rating: item.voteAverage > 0
+          ? double.parse(item.voteAverage.toStringAsFixed(1))
+          : 0.0,
+      status: 'Plan to Watch',
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
   // ==========================================================
   // MANUAL ADD
   // ==========================================================
 
-  Future<void> _openManualAdd() async {
+  Future<void> _openManualAdd({String? initialTitle}) async {
     final result = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => const AddEditShowScreen()),
+      MaterialPageRoute(
+        builder: (_) => AddEditShowScreen(initialTitle: initialTitle),
+      ),
     );
 
     if (result == true && mounted) {
+      if (initialTitle != null) {
+        _clearSearch();
+      }
+
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Added to Watcher.')));
@@ -1000,9 +1128,13 @@ class HomeScreenState extends State<HomeScreen> {
       _categories.length - 1,
     );
 
+    final searchQueryText = _searchController.text.trim();
     final showSearchPanel =
-        _searchController.text.trim().length >= 2 &&
-        (_searching || _onlineResults.isNotEmpty || _searchError != null);
+        searchQueryText.length >= 2 &&
+        (_isSearchFocused ||
+            _searching ||
+            _onlineResults.isNotEmpty ||
+            _searchError != null);
 
     return PopScope(
       canPop: currentCatIndex == 0,
@@ -1256,10 +1388,13 @@ class HomeScreenState extends State<HomeScreen> {
                       left: 16,
                       right: 16,
                       child: _OnlineSearchPanel(
+                        query: searchQueryText,
                         loading: _searching,
                         error: _searchError,
                         results: _onlineResults,
                         onSelect: _handleOnlineResult,
+                        onManualAdd: () =>
+                            _openManualAdd(initialTitle: searchQueryText),
                       ),
                     ),
                 ],
@@ -1399,20 +1534,54 @@ class _GlassSearchBar extends StatelessWidget {
 // ONLINE SEARCH
 // ============================================================
 
+class _OnlineSearchSuggestion {
+  final OmdbSearchItem? omdbItem;
+  final TmdbDiscoverItem? tmdbItem;
+
+  const _OnlineSearchSuggestion._({this.omdbItem, this.tmdbItem});
+
+  factory _OnlineSearchSuggestion.fromOmdb(OmdbSearchItem item) {
+    return _OnlineSearchSuggestion._(omdbItem: item);
+  }
+
+  factory _OnlineSearchSuggestion.fromTmdb(TmdbDiscoverItem item) {
+    return _OnlineSearchSuggestion._(tmdbItem: item);
+  }
+
+  String get title => omdbItem?.title ?? tmdbItem!.title;
+
+  String get year => omdbItem?.year ?? tmdbItem!.year;
+
+  String get type {
+    if (omdbItem != null) {
+      return omdbItem!.type;
+    }
+    return tmdbItem!.mediaType == 'tv' ? 'series' : 'movie';
+  }
+
+  String get posterUrl => omdbItem?.posterUrl ?? tmdbItem?.posterUrl ?? '';
+}
+
 class _OnlineSearchPanel extends StatelessWidget {
+  final String query;
+
   final bool loading;
 
   final String? error;
 
-  final List<OmdbSearchItem> results;
+  final List<_OnlineSearchSuggestion> results;
 
-  final ValueChanged<OmdbSearchItem> onSelect;
+  final ValueChanged<_OnlineSearchSuggestion> onSelect;
+
+  final VoidCallback onManualAdd;
 
   const _OnlineSearchPanel({
+    required this.query,
     required this.loading,
     required this.error,
     required this.results,
     required this.onSelect,
+    required this.onManualAdd,
   });
 
   @override
@@ -1452,7 +1621,7 @@ class _OnlineSearchPanel extends StatelessWidget {
                   height: 70,
                   child: Center(
                     child: Text(
-                      'Searching OMDb...',
+                      'Searching...',
                       style: TextStyle(
                         fontSize: 14,
                         color: theme.colorScheme.onSurface,
@@ -1461,12 +1630,12 @@ class _OnlineSearchPanel extends StatelessWidget {
                   ),
                 )
               : error != null
-              ? SizedBox(
-                  height: 70,
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
+              ? Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
                         error!,
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -1474,14 +1643,43 @@ class _OnlineSearchPanel extends StatelessWidget {
                           color: theme.colorScheme.error,
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: onManualAdd,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text('Add "$query" manually'),
+                      ),
+                    ],
+                  ),
+                )
+              : results.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'No online suggestions for "$query".',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: onManualAdd,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text('Add "$query" manually'),
+                      ),
+                    ],
                   ),
                 )
               : ListView.separated(
                   shrinkWrap: true,
                   physics: const BouncingScrollPhysics(),
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: results.length,
+                  itemCount: results.length + 1,
                   separatorBuilder: (_, _) => Divider(
                     height: 1,
                     color: isDark
@@ -1489,14 +1687,42 @@ class _OnlineSearchPanel extends StatelessWidget {
                         : Colors.black.withValues(alpha: 0.08),
                   ),
                   itemBuilder: (context, index) {
+                    if (index == results.length) {
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(
+                          Icons.add_rounded,
+                          color: theme.colorScheme.primary,
+                        ),
+                        title: Text(
+                          'Not listed? Add "$query" manually',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                        onTap: onManualAdd,
+                      );
+                    }
+
                     final item = results[index];
 
-                    final existing = provider.findLibraryMatchForImdb(
-                      imdbId: item.imdbId,
-                      title: item.title,
-                      type: item.type,
-                      yearText: item.year,
-                    );
+                    final existing = item.omdbItem != null
+                        ? provider.findLibraryMatchForImdb(
+                            imdbId: item.omdbItem!.imdbId,
+                            title: item.title,
+                            type: item.type,
+                            yearText: item.year,
+                          )
+                        : provider.findLibraryMatchForTmdb(
+                            tmdbId: item.tmdbItem!.id,
+                            mediaType: item.tmdbItem!.mediaType,
+                            title: item.title,
+                            yearText: item.year,
+                          );
 
                     final statusColor = existing != null
                         ? StatusStyle.color(existing.status)

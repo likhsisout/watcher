@@ -9,8 +9,9 @@ import '../widgets/glass_container.dart';
 
 class AddEditShowScreen extends StatefulWidget {
   final Show? initialShow;
+  final String? initialTitle;
 
-  const AddEditShowScreen({super.key, this.initialShow});
+  const AddEditShowScreen({super.key, this.initialShow, this.initialTitle});
 
   @override
   State<AddEditShowScreen> createState() => _AddEditShowScreenState();
@@ -33,7 +34,7 @@ class _AddEditShowScreenState extends State<AddEditShowScreen> {
   void initState() {
     super.initState();
     final show = widget.initialShow;
-    _title = show?.title ?? '';
+    _title = show?.title ?? widget.initialTitle?.trim() ?? '';
     _type = show?.type ?? 'Series';
     _status = show?.status ?? 'Plan to Watch';
     _posterUrl = show?.posterUrl ?? '';

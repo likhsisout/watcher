@@ -2,6 +2,17 @@
 
 All notable changes to the Watcher application are documented in this file.
 
+## [4.3.3] - 2026-11-30
+
+### Added
+- **TMDB Search Fallback**: Home search now automatically falls back to TMDB when OMDb returns no results or fails (e.g., short queries or regional/upcoming titles).
+- **In-Panel Manual Add Shortcut**: Search suggestions stay accessible with a one-tap `"Add '<query>' manually"` option that pre-fills the title in `AddEditShowScreen`.
+
+### Fixed
+- Guarded online search requests with a monotonic request ID to prevent stale responses from clearing the loading state prematurely.
+
+---
+
 ## [4.3.2] - 2026-09-11
 
 ### Added

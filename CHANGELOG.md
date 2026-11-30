@@ -2,6 +2,13 @@
 
 All notable changes to the Watcher application are documented in this file.
 
+## [4.3.4] - 2026-11-30
+
+### Changed / Fixed
+- **Updated Repository & Profile Links**: Pointed in-app update checker, raw GitHub fallback endpoints, and GitHub & Developer Info screen to `likhsisout/watcher`.
+
+---
+
 ## [4.3.3] - 2026-11-30
 
 ### Added

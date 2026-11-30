@@ -81,7 +81,7 @@ class ChangelogData {
       date: '11 Sep 2026',
       newFeatures: [
         'Added in-app GitHub Update Checker with live release comparison and APK download.',
-        'Added dedicated GitHub & Developer Info Screen (@Likhon545466) with live stats and quick links.',
+        'Added dedicated GitHub & Developer Info Screen (@likhsisout) with live stats and quick links.',
         'Added quick action buttons in Settings for Release Notes, Check Update, and GitHub Info.',
       ],
       improvements: [

@@ -110,7 +110,7 @@ synced with backup support.
 ### Run
 
 ```bash
-git clone https://github.com/yourname/watcher.git
+git clone https://github.com/likhsisout/watcher.git
 
 cd watcher
 

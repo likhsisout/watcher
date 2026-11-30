@@ -72,7 +72,7 @@ class AppReleaseInfo {
       releaseNotes: (json['body'] as String?)?.trim() ?? '',
       publishedAt: publishedDate,
       htmlUrl: (json['html_url'] as String?) ??
-          'https://github.com/Likhon545466/watcher/releases/latest',
+          AppUpdateService.githubLatestReleaseUrl,
       apkDownloadUrl: apkUrl,
       apkName: apkFileName,
       apkSize: apkByteSize,
@@ -87,7 +87,7 @@ class AppReleaseInfo {
       return htmlUrl;
     }
     if (tagName.isNotEmpty) {
-      return 'https://github.com/Likhon545466/watcher/releases/tag/$tagName';
+      return '${AppUpdateService.githubReleasesUrl}/tag/$tagName';
     }
     return AppUpdateService.githubLatestReleaseUrl;
   }
@@ -211,7 +211,7 @@ class GithubRepoStats {
   factory GithubRepoStats.fallback() {
     return const GithubRepoStats(
       repoName: 'watcher',
-      ownerName: 'Likhon545466',
+      ownerName: AppUpdateService.repoOwner,
       description:
           'A clean offline-first movie and series tracker powered by OMDb and TMDB.',
       stars: 0,
@@ -219,9 +219,9 @@ class GithubRepoStats {
       openIssues: 0,
       watchers: 0,
       license: 'MIT',
-      repoUrl: 'https://github.com/Likhon545466/watcher',
-      ownerAvatarUrl: 'https://github.com/Likhon545466.png',
-      ownerProfileUrl: 'https://github.com/Likhon545466',
+      repoUrl: AppUpdateService.githubRepoUrl,
+      ownerAvatarUrl: 'https://github.com/${AppUpdateService.repoOwner}.png',
+      ownerProfileUrl: AppUpdateService.githubProfileUrl,
       ownerBio: 'Creator & Maintainer of Watcher',
       ownerPublicRepos: 0,
       ownerFollowers: 0,
@@ -230,7 +230,7 @@ class GithubRepoStats {
 }
 
 class AppUpdateService {
-  static const String repoOwner = 'Likhon545466';
+  static const String repoOwner = 'likhsisout';
   static const String repoName = 'watcher';
   static const String repoFullName = '$repoOwner/$repoName';
 

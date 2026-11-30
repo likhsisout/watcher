@@ -23,7 +23,7 @@ MockClient _fakeGithub({bool githubDown = false}) {
           'name': 'Watcher v4.3.2',
           'body': 'Fixes',
           'html_url':
-              'https://github.com/Likhon545466/watcher/releases/tag/v4.3.2+26',
+              'https://github.com/likhsisout/watcher/releases/tag/v4.3.2+26',
           'published_at': '2026-11-01T00:00:00Z',
           'prerelease': false,
           'assets': <Map<String, dynamic>>[
@@ -59,7 +59,7 @@ void main() {
         version: '4.2.8',
         title: 'Watcher v4.2.8',
         releaseNotes: 'Bug fixes',
-        htmlUrl: 'https://github.com/Likhon545466/watcher/releases/tag/v4.2.8',
+        htmlUrl: 'https://github.com/likhsisout/watcher/releases/tag/v4.2.8',
       );
 
       expect(release.isNewerThan('v4.2.7'), isTrue);
@@ -74,7 +74,7 @@ void main() {
         version: '4.3.0',
         title: 'Watcher v4.3.0',
         releaseNotes: 'New features',
-        htmlUrl: 'https://github.com/Likhon545466/watcher/releases/tag/v4.3.0',
+        htmlUrl: 'https://github.com/likhsisout/watcher/releases/tag/v4.3.0',
       );
       expect(releaseMinor.isNewerThan('4.2.9'), isTrue);
 
@@ -83,7 +83,7 @@ void main() {
         version: '5.0.0',
         title: 'Watcher v5.0.0',
         releaseNotes: 'Major redesign',
-        htmlUrl: 'https://github.com/Likhon545466/watcher/releases/tag/v5.0.0',
+        htmlUrl: 'https://github.com/likhsisout/watcher/releases/tag/v5.0.0',
       );
       expect(releaseMajor.isNewerThan('4.9.9'), isTrue);
     });
@@ -94,7 +94,7 @@ void main() {
         version: '4.2.7+22',
         title: 'Watcher v4.2.7 (Build 22)',
         releaseNotes: 'Maintenance update',
-        htmlUrl: 'https://github.com/Likhon545466/watcher/releases/tag/v4.2.7',
+        htmlUrl: 'https://github.com/likhsisout/watcher/releases/tag/v4.2.7',
       );
 
       expect(release.isNewerThan('4.2.7', '21'), isTrue);
@@ -108,7 +108,7 @@ void main() {
         version: '4.2.7',
         title: 'Watcher v4.2.7',
         releaseNotes: 'Release',
-        htmlUrl: 'https://github.com/Likhon545466/watcher/releases/tag/v4.2.7',
+        htmlUrl: 'https://github.com/likhsisout/watcher/releases/tag/v4.2.7',
         apkSize: 36700160, // ~35.0 MB
       );
 

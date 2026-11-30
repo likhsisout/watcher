@@ -49,7 +49,7 @@ All notable changes to the Watcher application are documented in this file.
 
 ### Added
 - **In-App GitHub Update Checker**: Interactive modal with GitHub Releases integration, dual-tier fallback to bypass API rate limits, version comparison, and direct APK download.
-- **Dedicated GitHub & Developer Info Screen**: Developer profile (@Likhon545466), live repository stats (stars, forks, open issues), quick links (releases, issues, changelog), and complete tech stack details.
+- **Dedicated GitHub & Developer Info Screen**: Developer profile (@likhsisout), live repository stats (stars, forks, open issues), quick links (releases, issues, changelog), and complete tech stack details.
 - **Settings Integration**: Quick-action navigation pills in Watcher Info card for **Release Notes**, **Check Update**, and **GitHub Info**.
 
 ### Changed / Improved
